@@ -201,7 +201,7 @@ details>summary::-webkit-details-marker{display:none}
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.037';
+  var SITE_VERSION = '1.1.038';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -564,6 +564,10 @@ details>summary::-webkit-details-marker{display:none}
     render();
     S.pre = prefetch();
     if (!fromCache) bootCachePut(j);
+    if (!fromCache && S.sheet && S.conn && S.conn.id && !/^LINE秘書-/.test(S.sheet.name || '')) {        // スプレッドシートの名前を「LINE秘書-利用者ID」に（古いGASは、断られるだけ）
+      var want = 'LINE秘書-' + String(S.conn.id).toUpperCase();
+      api('rename', { name: want }).then(function (r) { if (r && r.ok && S.sheet) { S.sheet.name = r.name || want; bootCacheDrop(); } }).catch(function () {});
+    }
   }
   function prefetch() {
     var call = function (action) { return post_(S.conn.url, { action: action, key: S.conn.pw, accountId: S.conn.id }); };
