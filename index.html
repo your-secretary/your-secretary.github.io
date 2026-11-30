@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.027';
+  var SITE_VERSION = '1.1.028';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -841,7 +841,7 @@
       if (opts.indexOf(v) < 0) opts = opts.concat([v]);
       return h + '<select data-c="' + esc(c) + '">' + opts.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(o || '（なし）') + '</option>'; }).join('') + '</select>';
     }
-    if (ro) return '<label class="f" style="margin-top:8px"><small>' + esc(c) + '（変えられません）</small></label><input type="hidden" data-c="' + esc(c) + '" value="' + esc(v) + '"><div style="color:var(--sub);padding:2px 0 4px;white-space:pre-wrap">' + esc(v || '—') + '</div>';
+    if (ro) return '<label class="f" style="margin-top:8px"><small>' + esc(c) + '</small></label><input type="hidden" data-c="' + esc(c) + '" value="' + esc(v) + '"><div style="color:var(--sub);padding:2px 0 4px;white-space:pre-wrap">' + esc(v || '—') + '</div>';
     return h + '<input type="text" data-c="' + esc(c) + '" value="' + esc(v) + '"' + (c === '本番日' ? ' placeholder="2027/01/24"' : '') + '>';
   }
   function admCard(k, r, i, tmplNames) {
