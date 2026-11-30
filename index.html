@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.033';
+  var SITE_VERSION = '1.1.034';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -807,29 +807,29 @@
       '<p class="note">リーダーから聞いた「チーム名」と「参加パスワード」を入れてください。申し込むと、リーダーが受け付けるまでお待ちいただきます。</p>' +
       '<label class="f">チーム名</label><input type="text" id="tmTeam">' +
       '<label class="f">参加パスワード</label><input type="text" id="tmPw" autocapitalize="off" autocomplete="off">' +
-      '<label class="f">会員番号</label><input type="text" id="tmId" autocapitalize="off" value="' + esc(id) + '">' +
+      '<label class="f">会員番号（任意）</label><input type="text" id="tmId" autocapitalize="off" placeholder="お持ちのコミュニティの番号など。なければ空でOK">' +
       '<label class="f">お名前</label><input type="text" id="tmName">' +
       '<button class="btn" id="tmGo" style="margin-top:12px">申し込む</button></div>' +
       '<div class="card"><b>チームを作る（リーダーの方）</b><p class="note">チームごとに、管理用のスプレッドシートが別にできます。作った方が、そのチームの最初のリーダーになります。</p>' +
       '<label class="f">新しいチームの名前</label><input type="text" id="tmNewTeam">' +
-      '<label class="f">あなたの会員番号</label><input type="text" id="tmNewId" autocapitalize="off" value="' + esc(id) + '">' +
+      '<label class="f">あなたの会員番号（任意）</label><input type="text" id="tmNewId" autocapitalize="off" placeholder="なければ空でOK">' +
       '<label class="f">あなたのお名前</label><input type="text" id="tmNewName">' +
       '<button class="btn sec" id="tmMake" style="margin-top:12px">チームを作る</button></div>' +
       '<div class="card"><b>すでに合言葉をお持ちの方</b><p class="note">チームIDと合言葉を入れてください（機種変更などのとき）。</p><label class="f">チームID（例：T001）</label><input type="text" id="tmTid" autocapitalize="characters"><label class="f">合言葉</label><input type="text" id="tmTok" autocapitalize="off"><button class="btn sec" id="tmTokGo" style="margin-top:8px">合言葉で入る</button></div>';
     var bk = document.getElementById('tmBackJ'); if (bk) bk.onclick = viewTeam;
     var v = function (i) { return document.getElementById(i).value.trim(); };
     document.getElementById('tmGo').onclick = function () {
-      if (!v('tmTeam') || !v('tmPw') || !v('tmId') || !v('tmName')) { toast('チーム名・パスワード・会員番号・お名前を入れてください', true); return; }
-      teamPost({ action: 'join', teamName: v('tmTeam'), pw: v('tmPw'), id: v('tmId'), name: v('tmName') }).then(function (j) {
+      if (!v('tmTeam') || !v('tmPw') || !v('tmName')) { toast('チーム名・パスワード・お名前を入れてください', true); return; }
+      teamPost({ action: 'join', teamName: v('tmTeam'), pw: v('tmPw'), id: v('tmId') || id, name: v('tmName') }).then(function (j) {
         if (!j.ok) { toast(teamErr(j), true); return; }
         if (j.token) { teamAdd(j.teamId, j.team, j.token); T.sub = 'list'; toast('申し込みました'); viewTeam(); }
-        else viewTeamJoin('この会員番号は、このチームにすでに申し込まれています。合言葉をお持ちなら、下から入ってください');
+        else viewTeamJoin('この番号は、このチームにすでに申し込まれています。合言葉をお持ちなら、下から入ってください');
       }).catch(function (e) { toast(e.message, true); });
     };
     document.getElementById('tmMake').onclick = function () {
-      if (!v('tmNewTeam') || !v('tmNewId') || !v('tmNewName')) { toast('チーム名・会員番号・お名前を入れてください', true); return; }
+      if (!v('tmNewTeam') || !v('tmNewName')) { toast('チーム名・お名前を入れてください', true); return; }
       if (!confirm('「' + v('tmNewTeam') + '」を新しく作ります。よろしいですか？')) return;
-      teamPost({ action: 'createTeam', teamName: v('tmNewTeam'), id: v('tmNewId'), name: v('tmNewName') }).then(function (j) {
+      teamPost({ action: 'createTeam', teamName: v('tmNewTeam'), id: v('tmNewId') || id, name: v('tmNewName') }).then(function (j) {
         if (!j.ok) { toast(teamErr(j), true); return; }
         teamAdd(j.teamId, j.team, j.token); T.sub = 'list';
         app.innerHTML = '<div class="card"><h2 style="margin-top:0">チームができました</h2><p class="note">メンバーには、次の「チーム名」と「参加パスワード」を伝えてください。パスワードは、あとで「チームの設定」でも見られて、変えられます。</p>' +
