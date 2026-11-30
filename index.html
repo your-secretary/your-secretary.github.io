@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.032';
+  var SITE_VERSION = '1.1.033';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -238,6 +238,7 @@
   function api(action, extra) {
     var p = post_(S.conn.url, Object.assign({ action: action, key: S.conn.pw, accountId: S.conn.id }, extra || {}));
     if (changesPreview(action, extra)) p = p.then(function (j) { clearPreviews(); return j; });
+    if (DATA_ACTIONS[action]) p = p.then(function (j) { bootCacheDrop(); return j; });
     return BUSY_ACTIONS[action] ? withBusy(p) : p;
   }
   // このサイトで予定・タスク・設定を変えたときだけ、保存してある「今日・明日の予定」を作り直す
@@ -255,6 +256,19 @@
   function hourGet(name) { try { var c = JSON.parse(localStorage.getItem(hourKey(name)) || 'null'); return c && Date.now() - c.t < HOUR ? c.v : null; } catch (e) { return null; } }
   function hourPut(name, v) { try { localStorage.setItem(hourKey(name), JSON.stringify({ t: Date.now(), v: v })); } catch (e) {} }
   function hourDrop(name) { try { localStorage.removeItem(hourKey(name)); } catch (e) {} }
+  // 開いたときの本体（予定・タスク・設定）も、1時間は読み直さずに使う。この端末で予定やタスクや設定を変えたときは、すぐ捨てる
+  function bootKey() { return 'lineHishoBoot:' + (S.conn ? S.conn.id : ''); }
+  function bootCacheGet() {
+    try { var c = JSON.parse(localStorage.getItem(bootKey()) || 'null'); return c && c.v && c.url === S.conn.url && Date.now() - c.t < HOUR ? c : null; } catch (e) { return null; }
+  }
+  function bootCachePut(j) {
+    try {
+      var l = j.line ? Object.assign({}, j.line, { token: j.line.token ? '●' : '' }) : j.line;       // LINEのトークンは、この端末に残さない（「入っています」の印だけ）
+      localStorage.setItem(bootKey(), JSON.stringify({ t: Date.now(), url: S.conn.url, admin: !!S.isAdmin, inq: S.inq || 0, rep: S.rep || 0, v: Object.assign({}, j, { line: l }) }));
+    } catch (e) {}
+  }
+  function bootCacheDrop() { try { localStorage.removeItem(bootKey()); } catch (e) {} }
+  var DATA_ACTIONS = { save: 1, 'delete': 1, saveSettings: 1, saveLine: 1, changeKey: 1, testSend: 1 };
   function quotaHour(force) {
     var c = force ? null : hourGet('quota');
     if (c) return Promise.resolve(c);
@@ -537,9 +551,9 @@
     document.getElementById('pbOut').onclick = logout;
   }
 
-  function logout() { clearConn(); S.conn = null; S.isAdmin = false; S.inq = 0; S.rep = 0; showInqBar(); S.tab = 'today'; S.quota = null; S.landed = false; renderLogin(); }
+  function logout() { bootCacheDrop(); clearConn(); S.conn = null; S.isAdmin = false; S.inq = 0; S.rep = 0; showInqBar(); S.tab = 'today'; S.quota = null; S.landed = false; renderLogin(); }
 
-  function accept(j) {
+  function accept(j, fromCache) {
     S.schema = j.schema; S.data = j.data; S.settings = j.settings; S.line = j.line; S.sheet = j.sheet || null; S.version = j.version || ''; S.offsets = j.offsets || [];
     carryOldFlags();
     document.getElementById('tabs').style.display = 'flex';
@@ -548,6 +562,7 @@
     updateHeader();
     render();
     S.pre = prefetch();
+    if (!fromCache) bootCachePut(j);
   }
   function prefetch() {
     var call = function (action) { return post_(S.conn.url, { action: action, key: S.conn.pw, accountId: S.conn.id }); };
@@ -1755,6 +1770,7 @@
           BOOT.cb = function () { var t = (pulse.currentTime || 0) % 1000; at(1000 - t, function () { pulse.cancel(); grow(); }); };
         });
         function grow() {                                                        // まん丸が、縦横そろって広がりながら正方形に
+          ready = true;                                                        // 広がりはじめたら、もうタップできる
           go(logo, [{ width: d + 'px', height: d + 'px', borderRadius: d / 2 + 'px' },
                     { width: Math.round(W * 1.04) + 'px', height: Math.round(W * 1.04) + 'px', borderRadius: Math.round(R * 1.04) + 'px', offset: .72 },
                     { width: W + 'px', height: W + 'px', borderRadius: R + 'px' }], { duration: 700, easing: 'cubic-bezier(.33,.9,.36,1)' });
@@ -1785,8 +1801,13 @@
       })(t0);
     });
     sp.onclick = function () {
-      if (!ready) return;                                                         // 動きの途中（読み込み中）は、押しても進まない
-      if (done) return; done = true;
+      if (done) return;
+      if (!ready && !BOOT.fast) return;                                           // 読み込み中は、押しても進まない（読み込み済みなら、いつでもホームへ）
+      done = true;
+      if (!ready) {                                                               // 読み込み済み：動きの途中でも、そのままホームへ
+        timers.forEach(clearTimeout); cancelAnimationFrame(raf);
+        sp.classList.add('out'); setTimeout(function () { sp.style.display = 'none'; startChoice(); }, 450); return;
+      }
       logo.animate([{ transform: 'scale(1)' }, { transform: 'scale(.93)', offset: .3 }, { transform: 'scale(1.03)', offset: .65 }, { transform: 'scale(1)' }],
         { duration: 460, easing: 'ease-out', fill: 'forwards' });
       setTimeout(function () { sp.classList.add('out'); }, 400);
@@ -1796,6 +1817,11 @@
 
   S.conn = loadConn();
   if (!S.conn || !S.conn.id) { renderLogin(); bootDone(); }
+  else if (S.conn.url && bootCacheGet()) {                                        // 1時間以内に読み込み済み：待たずに、すぐ使える状態にする
+    var bc = bootCacheGet(); BOOT.fast = true;
+    S.isAdmin = bc.admin; S.inq = bc.inq; S.rep = bc.rep; showInqBar();
+    accept(bc.v, true); bootDone();
+  }
   else {
     doLogin({ id: S.conn.id, pw: S.conn.pw }).then(function () { return S.pre; })
       .catch(function (e) { renderLogin('自動でログインできませんでした：' + e.message); }).then(bootDone, bootDone);
