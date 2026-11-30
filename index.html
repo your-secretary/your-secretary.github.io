@@ -201,7 +201,7 @@ details>summary::-webkit-details-marker{display:none}
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.036';
+  var SITE_VERSION = '1.1.037';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -935,6 +935,7 @@ details>summary::-webkit-details-marker{display:none}
     }
     if (k === 'big' && c === 'ひな形') opts = [''].concat(tmplNames);
     else if (c === '状態') opts = TEAM_STATE[k] || null;
+    else if (k === 'rule' && c === '優先度') opts = ['', '最高', '高い', '普通', '低い', '最低'];   // 空は、今まで通り（1週間前・2日前）
     else if (TEAM_SEL[c]) opts = TEAM_SEL[c];
     if (opts) {
       if (opts.indexOf(v) < 0) opts = opts.concat([v]);
