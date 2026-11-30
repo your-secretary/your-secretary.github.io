@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.031';
+  var SITE_VERSION = '1.1.032';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -872,7 +872,7 @@
     });
     document.getElementById('tmOut').onclick = function (e) { e.preventDefault(); if (confirm('この端末から、このチームを外しますか？（この端末の合言葉は消えます。もう一度入るには、リーダーに合言葉を聞いてください）')) { var c = teamCur(); if (c) teamDrop(c.id); T.feed = null; viewTeam(); } };
   }
-  var TEAM_SHEETS = [['mem', 'メンバー'], ['rule', '定例'], ['after', 'アフター'], ['big', '大型イベント'], ['tmpl', 'ひな形'], ['relay', '月次リレー'], ['set', '設定']];
+  var TEAM_SHEETS = [['mem', 'メンバー'], ['kinds', '役職の種類'], ['rule', '定例'], ['after', 'アフター'], ['big', '大型イベント'], ['tmpl', 'ひな形'], ['relay', '月次リレー'], ['set', '設定']];
   var TEAM_SEL = {
     'ランク': ['メンバー', 'クリエイターズ', 'アドバンス'], '対象ランク': ['', 'メンバー', 'クリエイターズ', 'アドバンス'],
     '部門統括': ['', '○'], '設定の許可': ['', '○'], '状態': null, '頻度': ['毎週', '第n曜日', '毎月'],
@@ -884,20 +884,34 @@
     if (k === 'big') return (r['名前'] || '（名前なし）') + (r['本番日'] ? '　' + r['本番日'] : '');
     if (k === 'relay') return (r['見出し'] ? r['見出し'] + '：' : '') + String(r['文'] || '（文なし）').slice(0, 24);
     if (k === 'set') return r['項目'] || '（項目なし）';
+    if (k === 'kinds') return (r['種類'] || '（名前なし）') + (r['項目'] ? '（' + String(r['項目']).split(',').length + '項目）' : '');
     return r['名前'] || '（名前なし）';
+  }
+  function itemRow(x) { return '<div class="tmItem" style="display:flex;gap:6px;margin-top:6px"><input type="text" class="tmItemIn" value="' + esc(x) + '"><button class="btn sec slim tmItemDel" style="flex:none">✕</button></div>'; }
+  function kindGroups() {
+    return ((T.adm && T.adm.tables && T.adm.tables.kinds) || []).map(function (r) {
+      return { name: r['種類'], items: String(r['項目'] || '').split(/[,、，]/).map(function (x) { return x.trim(); }).filter(function (x) { return x; }) };
+    });
   }
   function admField(k, c, v, tmplNames) {
     var h = '<label class="f" style="margin-top:8px"><small>' + esc(c) + '</small></label>', ro = k === 'set' && c !== '値';
-    var opts = null, ch = T.adm && T.adm.choices, MULTI = { '部門': 'depts', '対象部門': 'depts', '役職': 'roles', '対象役職': 'roles', '対象系列': 'keiretsu' };
-    if (ch && MULTI[c] && ch[MULTI[c]]) {
-      var have = String(v || '').split(/[,、，\s]+/).filter(function (x) { return x; }), all = ch[MULTI[c]].slice();
-      have.forEach(function (x) { if (all.indexOf(x) < 0) all.push(x); });
-      return h + '<input type="hidden" data-c="' + esc(c) + '" value="' + esc(have.join(',')) + '"><div class="tmMulti">' + all.map(function (o) {
-        return '<label style="display:flex;gap:10px;align-items:center;padding:5px 0;font-weight:400"><input type="checkbox" class="tmChk" value="' + esc(o) + '"' + (have.indexOf(o) >= 0 ? ' checked' : '') + ' style="width:20px;height:20px;margin:0;flex:none"><span>' + esc(o) + '</span></label>';
-      }).join('') + '</div>';
+    var opts = null;
+    if (k === 'mem' && (c === '部門' || c === '系列')) return '';                 // 役職1・2・3にまとめました（値はそのまま残ります）
+    if ((c === '対象部門' || c === '対象系列') && !v) return '';
+    if (k === 'kinds' && c === '項目') {
+      var its = String(v || '').split(/[,、，]/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
+      return h + '<input type="hidden" data-c="項目" value="' + esc(its.join(',')) + '"><div class="tmItems">' + its.map(itemRow).join('') + '<button class="btn sec slim tmItemAdd" style="margin-top:8px">＋ 項目を足す</button></div>';
+    }
+    if ((k === 'mem' && c === '役職') || c === '対象役職' || c === '対象部門' || c === '対象系列') {
+      var have = String(v || '').split(/[,、，\s]+/).filter(function (x) { return x; }), groups = kindGroups(), known = {};
+      groups.forEach(function (g) { g.items.forEach(function (x) { known[x] = 1; }); });
+      var other = have.filter(function (x) { return !known[x]; });
+      if (other.length) groups.push({ name: 'その他', items: other });
+      var chk = function (o) { return '<label style="display:flex;gap:10px;align-items:center;padding:5px 0;font-weight:400"><input type="checkbox" class="tmChk" value="' + esc(o) + '"' + (have.indexOf(o) >= 0 ? ' checked' : '') + ' style="width:20px;height:20px;margin:0;flex:none"><span>' + esc(o) + '</span></label>'; };
+      var body = groups.filter(function (g) { return g.items.length; }).map(function (g) { return '<div class="note" style="margin:8px 0 0"><b>' + esc(g.name) + '</b></div>' + g.items.map(chk).join(''); }).join('');
+      return h + '<input type="hidden" data-c="' + esc(c) + '" value="' + esc(have.join(',')) + '"><div class="tmMulti">' + (body || '<p class="note" style="margin:6px 0">選べる項目がありません。「役職の種類」で足してください</p>') + '</div>';
     }
     if (k === 'big' && c === 'ひな形') opts = [''].concat(tmplNames);
-    else if (k === 'mem' && c === '系列' && ch && ch.keiretsu) opts = [''].concat(ch.keiretsu);
     else if (c === '状態') opts = TEAM_STATE[k] || null;
     else if (TEAM_SEL[c]) opts = TEAM_SEL[c];
     if (opts) {
@@ -956,7 +970,7 @@
       teamBoxHtml() + '<p class="note">名前をタップすると広がります。直したら、いちばん下の「保存」を押してください（押すと、チームの全員にすぐ反映されます）。空欄は「全員・指定なし」です。</p>';
     TEAM_SHEETS.forEach(function (s) {
       var k = s[0], rows = T.adm.tables[k];
-      h += '<div class="sethead" style="margin-top:18px"><h2 style="margin:0">' + s[1] + '（' + rows.length + '）</h2>' + '<span>' + (k === 'mem' && T.adm.choices ? '<button class="btn sec slim" id="tmSync" style="margin-right:6px">名簿から反映</button>' : '') + (k === 'set' ? '' : '<button class="btn sec slim tmAdd" data-k="' + k + '">＋ 足す</button>') + '</span></div><div class="tmSec" data-k="' + k + '">' +
+      h += '<div class="sethead" style="margin-top:18px"><h2 style="margin:0">' + s[1] + '（' + rows.length + '）</h2>' + '<span>' + '' + (k === 'set' ? '' : '<button class="btn sec slim tmAdd" data-k="' + k + '">＋ 足す</button>') + '</span></div>' + (k === 'kinds' ? '<p class="note" style="margin:6px 0">役職1・役職2・役職3…の種類と、その中の項目を、自由に足したり消したりできます。変えたら保存してください（メンバーや定例の選択肢に出ます）。Skyarc の「メンバー〜チーム代表」と「系列」は、名簿から自動で入ります。</p>' : '') + '<div class="tmSec" data-k="' + k + '">' +
         rows.map(function (r, i) { return admCard(k, r, i, tmplNames); }).join('') + '</div>';
     });
     h += '<button class="btn" id="tmSave" style="margin-top:18px">保存</button>' +
@@ -981,6 +995,21 @@
           hid.dispatchEvent(new Event('input'));
         };
       });
+      var syncItems = function (box) {
+        var hid = box.previousElementSibling;
+        hid.value = [].map.call(box.querySelectorAll('.tmItemIn'), function (i) { return i.value.replace(/[,、，]/g, '').trim(); }).filter(function (x) { return x; }).join(',');
+        hid.dispatchEvent(new Event('input'));
+      };
+      [].forEach.call(root.querySelectorAll('.tmItems'), function (box) {
+        var wire = function (row) {
+          row.querySelector('.tmItemIn').oninput = function () { syncItems(box); };
+          row.querySelector('.tmItemDel').onclick = function () { row.remove(); syncItems(box); };
+        };
+        [].forEach.call(box.querySelectorAll('.tmItem'), wire);
+        box.querySelector('.tmItemAdd').onclick = function () {
+          var d = document.createElement('div'); d.innerHTML = itemRow(''); var row = d.firstChild; box.insertBefore(row, this); wire(row); row.querySelector('input').focus();
+        };
+      });
       [].forEach.call(root.querySelectorAll('.tmDel'), function (b) {
         b.onclick = function () { if (confirm('この行を消しますか？（保存を押すまでは、元に戻せます）')) b.closest('.tmRow').remove(); };
       });
@@ -994,14 +1023,6 @@
     };
     bind(app); bindTeamBox();
     document.getElementById('tmBack').onclick = function () { T.sub = 'list'; render(); };
-    var sy = document.getElementById('tmSync');
-    if (sy) sy.onclick = function () {
-      if (!confirm('Skyarcの名簿から、メンバーの「ランク・系列・部門・部門統括・役職」を読み込んで上書きします。名簿にない会員番号の人は、そのままです。\n\n（いま直している途中の内容は、先に保存してください）')) return;
-      teamPost({ action: 'syncMembers', token: teamTok() }).then(function (r) {
-        if (!r.ok) { toast(teamErr(r), true); return; }
-        toast(r.count + '人に反映しました' + (r.missing ? '（名簿にない人：' + r.missing + '人）' : '')); T.adm = null; viewTeamAdmin();
-      }).catch(function (e) { toast(e.message, true); });
-    };
     [].forEach.call(document.querySelectorAll('.tmAdd'), function (b) {
       b.onclick = function () {
         var k = b.dataset.k, o = {}; T.adm.head[k].forEach(function (c) { o[c] = ''; });
