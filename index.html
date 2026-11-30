@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.029';
+  var SITE_VERSION = '1.1.030';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -821,7 +821,7 @@
   var TEAM_SEL = {
     'ランク': ['メンバー', 'クリエイターズ', 'アドバンス'], '対象ランク': ['', 'メンバー', 'クリエイターズ', 'アドバンス'],
     '部門統括': ['', '○'], '設定の許可': ['', '○'], '状態': null, '頻度': ['毎週', '第n曜日', '毎月'],
-    '曜日': ['', '日', '月', '火', '水', '木', '金', '土'], '三が日': ['', '休む', 'ずらす']
+    '曜日': ['', '日', '月', '火', '水', '木', '金', '土'], '三が日': ['', '休む', 'ずらす'], 'エリア': ['', '関東', 'その他'], '対象エリア': ['', '関東', 'その他']
   };
   var TEAM_STATE = { mem: ['申込中', '受理', '停止'], rule: ['有効', '停止'], big: ['', '終了', '取消'], relay: ['有効', '停止'], after: ['有効', '停止'] };
   function admLabel(k, r) {
@@ -833,8 +833,16 @@
   }
   function admField(k, c, v, tmplNames) {
     var h = '<label class="f" style="margin-top:8px"><small>' + esc(c) + '</small></label>', ro = k === 'set' && c !== '値';
-    var opts = null;
+    var opts = null, ch = T.adm && T.adm.choices, MULTI = { '部門': 'depts', '対象部門': 'depts', '役職': 'roles', '対象役職': 'roles', '対象系列': 'keiretsu' };
+    if (ch && MULTI[c] && ch[MULTI[c]]) {
+      var have = String(v || '').split(/[,、，\s]+/).filter(function (x) { return x; }), all = ch[MULTI[c]].slice();
+      have.forEach(function (x) { if (all.indexOf(x) < 0) all.push(x); });
+      return h + '<input type="hidden" data-c="' + esc(c) + '" value="' + esc(have.join(',')) + '"><div class="tmMulti">' + all.map(function (o) {
+        return '<label style="display:flex;gap:10px;align-items:center;padding:5px 0;font-weight:400"><input type="checkbox" class="tmChk" value="' + esc(o) + '"' + (have.indexOf(o) >= 0 ? ' checked' : '') + ' style="width:20px;height:20px;margin:0;flex:none"><span>' + esc(o) + '</span></label>';
+      }).join('') + '</div>';
+    }
     if (k === 'big' && c === 'ひな形') opts = [''].concat(tmplNames);
+    else if (k === 'mem' && c === '系列' && ch && ch.keiretsu) opts = [''].concat(ch.keiretsu);
     else if (c === '状態') opts = TEAM_STATE[k] || null;
     else if (TEAM_SEL[c]) opts = TEAM_SEL[c];
     if (opts) {
@@ -865,7 +873,7 @@
       '<p class="note">名前をタップすると広がります。直したら、いちばん下の「保存」を押してください（押すと、チームの全員にすぐ反映されます）。空欄は「全員・指定なし」です。</p>';
     TEAM_SHEETS.forEach(function (s) {
       var k = s[0], rows = T.adm.tables[k];
-      h += '<div class="sethead" style="margin-top:18px"><h2 style="margin:0">' + s[1] + '（' + rows.length + '）</h2>' + (k === 'set' ? '' : '<button class="btn sec slim tmAdd" data-k="' + k + '">＋ 足す</button>') + '</div><div class="tmSec" data-k="' + k + '">' +
+      h += '<div class="sethead" style="margin-top:18px"><h2 style="margin:0">' + s[1] + '（' + rows.length + '）</h2>' + '<span>' + (k === 'mem' ? '<button class="btn sec slim" id="tmSync" style="margin-right:6px">名簿から反映</button>' : '') + (k === 'set' ? '' : '<button class="btn sec slim tmAdd" data-k="' + k + '">＋ 足す</button>') + '</span></div><div class="tmSec" data-k="' + k + '">' +
         rows.map(function (r, i) { return admCard(k, r, i, tmplNames); }).join('') + '</div>';
     });
     h += '<button class="btn" id="tmSave" style="margin-top:18px">保存</button>' +
@@ -883,6 +891,13 @@
       [].forEach.call(root.querySelectorAll('.tmTop'), function (b) {
         b.onclick = function () { var body = b.nextElementSibling; body.style.display = body.style.display === 'none' ? 'block' : 'none'; };
       });
+      [].forEach.call(root.querySelectorAll('.tmChk'), function (chk) {
+        chk.onchange = function () {
+          var wrap = chk.closest('.tmMulti'), hid = wrap.previousElementSibling;
+          hid.value = [].filter.call(wrap.querySelectorAll('.tmChk'), function (x) { return x.checked; }).map(function (x) { return x.value; }).join(',');
+          hid.dispatchEvent(new Event('input'));
+        };
+      });
       [].forEach.call(root.querySelectorAll('.tmDel'), function (b) {
         b.onclick = function () { if (confirm('この行を消しますか？（保存を押すまでは、元に戻せます）')) b.closest('.tmRow').remove(); };
       });
@@ -896,6 +911,14 @@
     };
     bind(app);
     document.getElementById('tmBack').onclick = function () { T.sub = 'list'; render(); };
+    var sy = document.getElementById('tmSync');
+    if (sy) sy.onclick = function () {
+      if (!confirm('Skyarcの名簿から、メンバーの「ランク・系列・部門・部門統括・役職」を読み込んで上書きします。名簿にない会員番号の人は、そのままです。\n\n（いま直している途中の内容は、先に保存してください）')) return;
+      teamPost({ action: 'syncMembers', token: teamTok() }).then(function (r) {
+        if (!r.ok) { toast(teamErr(r), true); return; }
+        toast(r.count + '人に反映しました' + (r.missing ? '（名簿にない人：' + r.missing + '人）' : '')); T.adm = null; viewTeamAdmin();
+      }).catch(function (e) { toast(e.message, true); });
+    };
     [].forEach.call(document.querySelectorAll('.tmAdd'), function (b) {
       b.onclick = function () {
         var k = b.dataset.k, o = {}; T.adm.head[k].forEach(function (c) { o[c] = ''; });
