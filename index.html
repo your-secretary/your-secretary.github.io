@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.030';
+  var SITE_VERSION = '1.1.031';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -735,15 +735,30 @@
   var TEAM_URL = 'https://script.google.com/macros/s/AKfycbzs-84nmsxlkOFfNt7jlytbbP_6YAH1RvCKfyoJLbLOFCFKuAY3kDVzoSvxQNmrbWI/exec';
   var TEAM_KEY = 'lineHishoTeam';
   var T = { feed: null, adm: null, sheet: 'rule', sub: 'list' };
-  function teamTok() { try { return localStorage.getItem(TEAM_KEY) || ''; } catch (e) { return ''; } }
-  function teamSetTok(t) { try { if (t) localStorage.setItem(TEAM_KEY, t); else localStorage.removeItem(TEAM_KEY); } catch (e) {} }
+  var TEAMS_KEY = 'lineHishoTeams';
+  function teamStore() {
+    try {
+      var j = JSON.parse(localStorage.getItem(TEAMS_KEY) || 'null');
+      if (j && j.list) return j;
+      var old = localStorage.getItem(TEAM_KEY);
+      if (old) return { cur: 'T001', list: [{ id: 'T001', name: 'LINK-Skyarc', tok: old }] };
+    } catch (e) {}
+    return { cur: '', list: [] };
+  }
+  function teamSave(st) { try { localStorage.setItem(TEAMS_KEY, JSON.stringify(st)); localStorage.removeItem(TEAM_KEY); } catch (e) {} }
+  function teamCur() { var st = teamStore(); return st.list.filter(function (x) { return x.id === st.cur; })[0] || st.list[0] || null; }
+  function teamTok() { var c = teamCur(); return c ? c.tok : ''; }
+  function teamAdd(id, name, tok) { var st = teamStore(); st.list = st.list.filter(function (x) { return x.id !== id; }); st.list.push({ id: id, name: name || id, tok: tok }); st.cur = id; teamSave(st); }
+  function teamDrop(id) { var st = teamStore(); st.list = st.list.filter(function (x) { return x.id !== id; }); if (st.cur === id) st.cur = st.list[0] ? st.list[0].id : ''; teamSave(st); }
+  function teamPick(id) { var st = teamStore(); st.cur = id; teamSave(st); T.feed = null; T.adm = null; T.sub = 'list'; }
   function teamPost(body) {
+    if (body.token && !body.team) { var c0 = teamCur(); if (c0) body.team = c0.id; }
     return withBusy(fetch(TEAM_URL, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.text(); }).then(function (txt) {
       var j; try { j = JSON.parse(txt); } catch (e) { throw new Error('チームから正しい返事がありません'); }
       return j;
     }));
   }
-  var TEAM_ERR = { token: '合言葉が正しくありません', stopped: 'このチームの利用が止められています', forbidden: '設定を変える許可がありません', dup: '会員番号が重なっています', lastEditor: '設定の許可を持つ「受理」の人が、1人もいなくなる保存はできません', input: '会員番号と名前を入れてください', full: 'これ以上は申し込めません', key: 'この項目は記録できません', sheet: 'この表は保存できません', server: '混み合っています。少し待ってからもう一度', fetch: '公式サイトを読めませんでした', url: '設定に公式サイトのURLがありません' };
+  var TEAM_ERR = { token: '合言葉が正しくありません', stopped: 'このチームの利用が止められています', forbidden: '設定を変える許可がありません', dup: '会員番号が重なっています', lastEditor: '設定の許可を持つ「受理」の人が、1人もいなくなる保存はできません', input: '会員番号と名前を入れてください', full: 'これ以上は申し込めません', key: 'この項目は記録できません', sheet: 'この表は保存できません', server: '混み合っています。少し待ってからもう一度', fetch: '公式サイトを読めませんでした', url: '設定に公式サイトのURLがありません', team: 'チーム名かパスワードが違います', wait: 'しばらくしてから、もう一度試してください', nosync: 'このチームでは使えません', pw: 'パスワードは4〜20文字で入れてください', mail: 'メールアドレスを確かめてください', dupName: '同じ名前のチームがすでにあります', none: 'すでに処理されています' };
   function teamErr(j) { return TEAM_ERR[j && j.error] || 'うまくいきませんでした'; }
   function tmd(s) { var d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))); return +s.slice(5, 7) + '/' + +s.slice(8, 10) + '(' + '日月火水木金土'.charAt(d.getUTCDay()) + ')'; }
   function viewTeam() {
@@ -754,44 +769,75 @@
     teamPost({ action: 'feed', token: tok }).then(function (j) {
       if (S.tab !== 'team') return;
       if (!j.ok) {
-        if (j.error === 'token') { teamSetTok(''); viewTeamJoin('この端末の合言葉が見つかりませんでした。もう一度、申し込んでください'); }
+        if (j.error === 'token' || j.error === 'team') { var c = teamCur(); if (c) teamDrop(c.id); if (teamTok()) { viewTeam(); return; } viewTeamJoin('このチームの情報が、この端末で見つかりませんでした。もう一度、申し込んでください'); }
         else app.innerHTML = '<div class="card">' + esc(teamErr(j)) + '</div>';
         return;
       }
+      if (j.teamId) teamAdd(j.teamId, j.team, tok);
       T.feed = j;
       if (j.status !== '受理') {
-        app.innerHTML = '<div class="card"><h2 style="margin-top:0">申し込み中です</h2><p class="note">リーダーが受け付けると、チームの予定が見られるようになります。</p><button class="btn sec" id="tmRe">もう一度確かめる</button></div>';
-        document.getElementById('tmRe').onclick = viewTeam; return;
+        app.innerHTML = '<div class="card"><h2 style="margin-top:0">申し込み中です</h2><p class="note">リーダーが受け付けると、チームの予定が見られるようになります。</p><button class="btn sec" id="tmRe">もう一度確かめる</button></div>' + teamMoreLink();
+        document.getElementById('tmRe').onclick = viewTeam; bindTeamMore(); return;
       }
       renderTeam(j);
     }).catch(function (e) { app.innerHTML = '<div class="card">' + esc(e.message) + '</div>'; });
   }
-  function viewTeamJoin(msg) {
-    var id = (S.conn && S.conn.id) || '';
-    app.innerHTML = '<div class="card"><h2 style="margin-top:0">チームに入る</h2>' +
+  function teamMoreLink() { return '<p style="text-align:center;margin:14px 0 0"><a href="#" id="tmMore" style="color:var(--sub)">別のチームに入る・チームを作る</a></p>'; }
+  function bindTeamMore() { var m = document.getElementById('tmMore'); if (m) m.onclick = function (e) { e.preventDefault(); viewTeamJoin('', true); }; }
+  function viewTeamJoin(msg, more) {
+    var id = (S.conn && S.conn.id) || '', has = !!teamTok();
+    app.innerHTML = (has ? '<div class="sethead"><h2 style="margin:0">チームに入る</h2><button class="btn sec slim" id="tmBackJ">戻る</button></div>' : '') +
+      '<div class="card">' + (has ? '' : '<h2 style="margin-top:0">チームに入る</h2>') +
       (msg ? '<p class="note" style="color:var(--warn)">' + esc(msg) + '</p>' : '') +
-      '<p class="note">チームのリーダーが管理するスケジュールを、この画面で見られます。申し込むと、リーダーが受け付けるまでお待ちいただきます。</p>' +
+      '<p class="note">リーダーから聞いた「チーム名」と「参加パスワード」を入れてください。申し込むと、リーダーが受け付けるまでお待ちいただきます。</p>' +
+      '<label class="f">チーム名</label><input type="text" id="tmTeam">' +
+      '<label class="f">参加パスワード</label><input type="text" id="tmPw" autocapitalize="off" autocomplete="off">' +
       '<label class="f">会員番号</label><input type="text" id="tmId" autocapitalize="off" value="' + esc(id) + '">' +
       '<label class="f">お名前</label><input type="text" id="tmName">' +
       '<button class="btn" id="tmGo" style="margin-top:12px">申し込む</button></div>' +
-      '<div class="card"><b>すでに申し込んだ方</b><p class="note">合言葉をお持ちの方は、ここに入れてください。</p><input type="text" id="tmTok" autocapitalize="off"><button class="btn sec" id="tmTokGo" style="margin-top:8px">合言葉で入る</button></div>';
+      '<div class="card"><b>チームを作る（リーダーの方）</b><p class="note">チームごとに、管理用のスプレッドシートが別にできます。作った方が、そのチームの最初のリーダーになります。</p>' +
+      '<label class="f">新しいチームの名前</label><input type="text" id="tmNewTeam">' +
+      '<label class="f">あなたの会員番号</label><input type="text" id="tmNewId" autocapitalize="off" value="' + esc(id) + '">' +
+      '<label class="f">あなたのお名前</label><input type="text" id="tmNewName">' +
+      '<button class="btn sec" id="tmMake" style="margin-top:12px">チームを作る</button></div>' +
+      '<div class="card"><b>すでに合言葉をお持ちの方</b><p class="note">チームIDと合言葉を入れてください（機種変更などのとき）。</p><label class="f">チームID（例：T001）</label><input type="text" id="tmTid" autocapitalize="characters"><label class="f">合言葉</label><input type="text" id="tmTok" autocapitalize="off"><button class="btn sec" id="tmTokGo" style="margin-top:8px">合言葉で入る</button></div>';
+    var bk = document.getElementById('tmBackJ'); if (bk) bk.onclick = viewTeam;
+    var v = function (i) { return document.getElementById(i).value.trim(); };
     document.getElementById('tmGo').onclick = function () {
-      var id2 = document.getElementById('tmId').value.trim(), nm = document.getElementById('tmName').value.trim();
-      if (!id2 || !nm) { toast('会員番号とお名前を入れてください', true); return; }
-      teamPost({ action: 'join', id: id2, name: nm }).then(function (j) {
+      if (!v('tmTeam') || !v('tmPw') || !v('tmId') || !v('tmName')) { toast('チーム名・パスワード・会員番号・お名前を入れてください', true); return; }
+      teamPost({ action: 'join', teamName: v('tmTeam'), pw: v('tmPw'), id: v('tmId'), name: v('tmName') }).then(function (j) {
         if (!j.ok) { toast(teamErr(j), true); return; }
-        if (j.token) { teamSetTok(j.token); toast('申し込みました'); viewTeam(); }
-        else viewTeamJoin('この会員番号は、すでに申し込まれています。合言葉をお持ちなら、下から入ってください');
+        if (j.token) { teamAdd(j.teamId, j.team, j.token); T.sub = 'list'; toast('申し込みました'); viewTeam(); }
+        else viewTeamJoin('この会員番号は、このチームにすでに申し込まれています。合言葉をお持ちなら、下から入ってください');
+      }).catch(function (e) { toast(e.message, true); });
+    };
+    document.getElementById('tmMake').onclick = function () {
+      if (!v('tmNewTeam') || !v('tmNewId') || !v('tmNewName')) { toast('チーム名・会員番号・お名前を入れてください', true); return; }
+      if (!confirm('「' + v('tmNewTeam') + '」を新しく作ります。よろしいですか？')) return;
+      teamPost({ action: 'createTeam', teamName: v('tmNewTeam'), id: v('tmNewId'), name: v('tmNewName') }).then(function (j) {
+        if (!j.ok) { toast(teamErr(j), true); return; }
+        teamAdd(j.teamId, j.team, j.token); T.sub = 'list';
+        app.innerHTML = '<div class="card"><h2 style="margin-top:0">チームができました</h2><p class="note">メンバーには、次の「チーム名」と「参加パスワード」を伝えてください。パスワードは、あとで「チームの設定」でも見られて、変えられます。</p>' +
+          '<div style="font-size:15px;line-height:2"><div>チーム名：<b>' + esc(j.team) + '</b></div><div>チームID：<b>' + esc(j.teamId) + '</b></div><div>参加パスワード：<b style="font-size:20px">' + esc(j.pw) + '</b></div></div>' +
+          '<button class="btn" id="tmOk" style="margin-top:12px">チームを開く</button></div>';
+        document.getElementById('tmOk').onclick = viewTeam;
       }).catch(function (e) { toast(e.message, true); });
     };
     document.getElementById('tmTokGo').onclick = function () {
-      var t = document.getElementById('tmTok').value.trim(); if (!t) return;
-      teamSetTok(t); viewTeam();
+      var t = v('tmTok'), tid = v('tmTid').toUpperCase(); if (!t || !tid) { toast('チームIDと合言葉を入れてください', true); return; }
+      teamAdd(tid, tid, t); T.sub = 'list'; viewTeam();
     };
   }
   function renderTeam(j) {
-    var h = '<div class="sethead"><h2 style="margin:0">' + esc(j.team || 'チーム') + '</h2>' + (j.me && j.me.editor ? '<button class="btn sec slim" id="tmAdm">チームの設定</button>' : '') + '</div>' +
-      '<div class="note" style="margin:0 0 8px">' + esc(j.me.name) + 'さん／' + ({ member: 'メンバー', crie: 'クリエイターズ', adv: 'アドバンス' }[j.me.rank] || '') + '</div>';
+    var st = teamStore();
+    var h = '<div class="sethead"><h2 style="margin:0">' + esc(j.team || 'チーム') + '</h2>' + (j.me && j.me.editor ? '<button class="btn sec slim" id="tmAdm">チームの設定</button>' : '') + '</div>';
+    if (st.list.length > 1) h += '<select id="tmSw" style="margin:0 0 8px">' + st.list.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === (j.teamId || st.cur) ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>';
+    h += '<div class="note" style="margin:0 0 8px">' + esc(j.me.name) + 'さん／' + ({ member: 'メンバー', crie: 'クリエイターズ', adv: 'アドバンス' }[j.me.rank] || '') + '</div>';
+    if (j.pending && j.pending.length) {
+      h += '<div class="card" style="border-color:var(--warn)"><b>参加の申し込みが ' + j.pending.length + ' 件あります</b>' + j.pending.map(function (p) {
+        return '<div class="status"><div>' + esc(p.name) + '<div class="note" style="margin:0">' + esc(p.id) + (p.date ? '　' + esc(p.date) : '') + '</div></div><span><button class="btn slim tmDec" data-i="' + esc(p.id) + '" data-a="1">受け付ける</button> <button class="btn sec slim tmDec" data-i="' + esc(p.id) + '" data-a="0">見送る</button></span></div>';
+      }).join('') + '</div>';
+    }
     h += '<div class="card"><b>今日のお知らせ</b>' + (j.daily && j.daily.text ? '<div style="white-space:pre-wrap;margin-top:6px">' + esc(j.daily.text) + '</div>' : '<p class="note" style="margin:6px 0 0">今日はありません</p>') + '</div>';
     h += '<h2>これからの予定（60日）</h2>';
     if (!j.upcoming.length) h += '<div class="card"><p class="note" style="margin:0">予定はまだありません</p></div>';
@@ -807,15 +853,24 @@
         h += '<div class="card" style="padding:10px 14px"><b>' + esc(tmd(r.date)) + '</b> ' + esc(r.start ? r.start + (r.end ? '〜' + r.end : '') : '') + ' ' + esc(r.name) + '</div>';
       }
     });
-    h += '<p style="text-align:center;margin:14px 0 0"><a href="#" id="tmOut" style="color:var(--sub)">この端末からチームを外す</a></p>';
+    h += teamMoreLink() + '<p style="text-align:center;margin:10px 0 0"><a href="#" id="tmOut" style="color:var(--sub)">この端末からこのチームを外す</a></p>';
     app.innerHTML = h;
+    bindTeamMore();
+    var sw = document.getElementById('tmSw'); if (sw) sw.onchange = function () { teamPick(sw.value); viewTeam(); };
     var adm = document.getElementById('tmAdm'); if (adm) adm.onclick = function () { T.sub = 'admin'; T.adm = null; render(); };
+    [].forEach.call(document.querySelectorAll('.tmDec'), function (b) {
+      b.onclick = function () {
+        var acc = b.dataset.a === '1';
+        if (!acc && !confirm('この申し込みを見送りますか？（申し込みは消えます）')) return;
+        teamPost({ action: 'decide', token: teamTok(), id: b.dataset.i, accept: acc }).then(function (r) { if (!r.ok) toast(teamErr(r), true); else { toast(acc ? '受け付けました' : '見送りました'); viewTeam(); } }).catch(function (e) { toast(e.message, true); });
+      };
+    });
     [].forEach.call(document.querySelectorAll('.tmDone'), function (b) {
       b.onclick = function () {
         teamPost({ action: 'done', token: teamTok(), key: b.dataset.k, undo: b.dataset.u === '1' }).then(function (r) { if (!r.ok) toast(teamErr(r), true); else viewTeam(); }).catch(function (e) { toast(e.message, true); });
       };
     });
-    document.getElementById('tmOut').onclick = function (e) { e.preventDefault(); if (confirm('この端末からチームを外しますか？（合言葉は消えます。もう一度入るには、リーダーに合言葉を聞いてください）')) { teamSetTok(''); T.feed = null; viewTeam(); } };
+    document.getElementById('tmOut').onclick = function (e) { e.preventDefault(); if (confirm('この端末から、このチームを外しますか？（この端末の合言葉は消えます。もう一度入るには、リーダーに合言葉を聞いてください）')) { var c = teamCur(); if (c) teamDrop(c.id); T.feed = null; viewTeam(); } };
   }
   var TEAM_SHEETS = [['mem', 'メンバー'], ['rule', '定例'], ['after', 'アフター'], ['big', '大型イベント'], ['tmpl', 'ひな形'], ['relay', '月次リレー'], ['set', '設定']];
   var TEAM_SEL = {
@@ -859,6 +914,34 @@
       '<div class="tmBody" style="display:none;padding:0 14px 14px">' + head.map(function (c) { return admField(k, c, r[c] || '', tmplNames); }).join('') +
       (k === 'set' ? '' : '<button class="btn sec slim tmDel" style="margin-top:12px">この行を消す</button>') + '</div></div>';
   }
+  function teamBoxHtml() {
+    var tm = T.adm.team || {};
+    return '<div class="card"><b>' + esc(tm.name || '') + '</b><div class="note" style="margin:6px 0 0">チームID：' + esc(tm.id || '') + '</div>' +
+      '<div class="note" style="margin:6px 0 0">参加パスワード：<b id="tmPwShow" style="font-size:18px">' + esc(tm.pw || '') + '</b>　<button class="btn sec slim" id="tmPwSet">変える</button></div>' +
+      (tm.url ? '<div class="note" style="margin:6px 0 0">管理用スプレッドシート：<a href="' + esc(tm.url) + '" target="_blank" rel="noopener">開く</a>　<button class="btn sec slim" id="tmShareBtn">見られる人</button></div>' : '') +
+      '<div id="tmShareBody"></div></div>';
+  }
+  function bindTeamBox() {
+    var pw = document.getElementById('tmPwSet');
+    if (pw) pw.onclick = function () {
+      var n = prompt('新しい参加パスワード（4〜20文字）', ''); if (n == null) return; n = n.trim(); if (!n) return;
+      teamPost({ action: 'setPw', token: teamTok(), pw: n }).then(function (r) { if (!r.ok) toast(teamErr(r), true); else { T.adm.team.pw = r.pw; document.getElementById('tmPwShow').textContent = r.pw; toast('変えました。メンバーには新しいパスワードを伝えてください'); } }).catch(function (e) { toast(e.message, true); });
+    };
+    var sb = document.getElementById('tmShareBtn');
+    if (sb) sb.onclick = function () {
+      var box = document.getElementById('tmShareBody'), draw = function (r) {
+        box.innerHTML = '<div class="note" style="margin:8px 0 4px">このスプレッドシートを見て直せる人（Googleのメールアドレス）。ここに入っている人は、メンバー全員の合言葉も見られます。信頼できる管理人だけにしてください。</div>' +
+          r.editors.map(function (m) { return '<div class="status"><div style="word-break:break-all">' + esc(m) + (m === r.owner ? '（持ち主）' : '') + '</div>' + (m === r.owner ? '' : '<button class="btn sec slim tmUn" data-m="' + esc(m) + '">外す</button>') + '</div>'; }).join('') +
+          '<input type="text" id="tmMail" placeholder="追加する人のGoogleメール" autocapitalize="off" style="margin-top:8px"><button class="btn sec" id="tmMailAdd" style="margin-top:6px">足す</button>';
+        document.getElementById('tmMailAdd').onclick = function () { var m = document.getElementById('tmMail').value.trim(); if (!m) return; call({ action: 'share', mail: m }, '足しました'); };
+        [].forEach.call(box.querySelectorAll('.tmUn'), function (b) { b.onclick = function () { if (confirm(b.dataset.m + ' を外しますか？')) call({ action: 'unshare', mail: b.dataset.m }, '外しました'); }; });
+      }, call = function (body, msg) {
+        body.token = teamTok();
+        teamPost(body).then(function (r) { if (!r.ok) toast(teamErr(r), true); else { if (msg) toast(msg); draw(r); } }).catch(function (e) { toast(e.message, true); });
+      };
+      call({ action: 'shareList' });
+    };
+  }
   function viewTeamAdmin() {
     if (!T.adm) {
       app.innerHTML = '<div class="loading">読み込み中…</div>';
@@ -870,10 +953,10 @@
     }
     var tmplNames = T.adm.tables.tmpl.map(function (r) { return r['名前']; }).filter(function (x) { return x; });
     var h = '<div class="sethead"><h2 style="margin:0">チームの設定</h2><button class="btn sec slim" id="tmBack">戻る</button></div>' +
-      '<p class="note">名前をタップすると広がります。直したら、いちばん下の「保存」を押してください（押すと、チームの全員にすぐ反映されます）。空欄は「全員・指定なし」です。</p>';
+      teamBoxHtml() + '<p class="note">名前をタップすると広がります。直したら、いちばん下の「保存」を押してください（押すと、チームの全員にすぐ反映されます）。空欄は「全員・指定なし」です。</p>';
     TEAM_SHEETS.forEach(function (s) {
       var k = s[0], rows = T.adm.tables[k];
-      h += '<div class="sethead" style="margin-top:18px"><h2 style="margin:0">' + s[1] + '（' + rows.length + '）</h2>' + '<span>' + (k === 'mem' ? '<button class="btn sec slim" id="tmSync" style="margin-right:6px">名簿から反映</button>' : '') + (k === 'set' ? '' : '<button class="btn sec slim tmAdd" data-k="' + k + '">＋ 足す</button>') + '</span></div><div class="tmSec" data-k="' + k + '">' +
+      h += '<div class="sethead" style="margin-top:18px"><h2 style="margin:0">' + s[1] + '（' + rows.length + '）</h2>' + '<span>' + (k === 'mem' && T.adm.choices ? '<button class="btn sec slim" id="tmSync" style="margin-right:6px">名簿から反映</button>' : '') + (k === 'set' ? '' : '<button class="btn sec slim tmAdd" data-k="' + k + '">＋ 足す</button>') + '</span></div><div class="tmSec" data-k="' + k + '">' +
         rows.map(function (r, i) { return admCard(k, r, i, tmplNames); }).join('') + '</div>';
     });
     h += '<button class="btn" id="tmSave" style="margin-top:18px">保存</button>' +
@@ -909,7 +992,7 @@
         };
       });
     };
-    bind(app);
+    bind(app); bindTeamBox();
     document.getElementById('tmBack').onclick = function () { T.sub = 'list'; render(); };
     var sy = document.getElementById('tmSync');
     if (sy) sy.onclick = function () {
