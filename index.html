@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.025';
+  var SITE_VERSION = '1.1.026';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -818,48 +818,109 @@
     document.getElementById('tmOut').onclick = function (e) { e.preventDefault(); if (confirm('この端末からチームを外しますか？（合言葉は消えます。もう一度入るには、リーダーに合言葉を聞いてください）')) { teamSetTok(''); T.feed = null; viewTeam(); } };
   }
   var TEAM_SHEETS = [['mem', 'メンバー'], ['rule', '定例'], ['big', '大型イベント'], ['tmpl', 'ひな形'], ['relay', '月次リレー'], ['after', 'アフター'], ['set', '設定']];
+  var TEAM_SEL = {
+    'ランク': ['メンバー', 'クリエイターズ', 'アドバンス'], '対象ランク': ['', 'メンバー', 'クリエイターズ', 'アドバンス'],
+    '部門統括': ['', '○'], '設定の許可': ['', '○'], '状態': null, '頻度': ['毎週', '第n曜日', '毎月'],
+    '曜日': ['', '日', '月', '火', '水', '木', '金', '土'], '三が日': ['', '休む', 'ずらす']
+  };
+  var TEAM_STATE = { mem: ['申込中', '受理', '停止'], rule: ['有効', '停止'], big: ['', '終了', '取消'], relay: ['有効', '停止'], after: ['有効', '停止'] };
+  function admLabel(k, r) {
+    if (k === 'mem') return (r['名前'] || '（名前なし）') + '（' + (r['会員番号'] || '') + '）' + (r['状態'] && r['状態'] !== '受理' ? ' ' + r['状態'] : '') + (r['設定の許可'] ? ' ★管理' : '');
+    if (k === 'big') return (r['名前'] || '（名前なし）') + (r['本番日'] ? '　' + r['本番日'] : '');
+    if (k === 'relay') return (r['見出し'] ? r['見出し'] + '：' : '') + String(r['文'] || '（文なし）').slice(0, 24);
+    if (k === 'set') return r['項目'] || '（項目なし）';
+    return r['名前'] || '（名前なし）';
+  }
+  function admField(k, c, v, tmplNames) {
+    var h = '<label class="f" style="margin-top:8px"><small>' + esc(c) + '</small></label>', ro = (k === 'set' && c !== '値') || c === '会員番号' && false;
+    var opts = null;
+    if (k === 'big' && c === 'ひな形') opts = [''].concat(tmplNames);
+    else if (c === '状態') opts = TEAM_STATE[k] || null;
+    else if (TEAM_SEL[c]) opts = TEAM_SEL[c];
+    if (opts) {
+      if (opts.indexOf(v) < 0) opts = opts.concat([v]);
+      return h + '<select data-c="' + esc(c) + '">' + opts.map(function (o) { return '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + esc(o || '（なし）') + '</option>'; }).join('') + '</select>';
+    }
+    return h + '<input type="text" data-c="' + esc(c) + '" value="' + esc(v) + '"' + (ro ? ' readonly' : '') + (c === '本番日' ? ' placeholder="2027/01/24"' : '') + '>';
+  }
+  function admCard(k, r, i, tmplNames) {
+    var head = T.adm.head[k].filter(function (c) { return c !== '合言葉' && c !== '申込日' && c !== '最終アクセス' && c !== 'チームID'; });
+    return '<div class="card tmRow" data-k="' + k + '" data-i="' + i + '" style="padding:0">' +
+      '<button class="tmTop" style="width:100%;text-align:left;background:none;border:0;padding:12px 14px;font:inherit;font-weight:700;color:inherit;display:flex;justify-content:space-between;gap:8px"><span class="tmLab">' + esc(admLabel(k, r)) + '</span><span style="color:var(--sub)">▾</span></button>' +
+      '<div class="tmBody" style="display:none;padding:0 14px 14px">' + head.map(function (c) { return admField(k, c, r[c] || '', tmplNames); }).join('') +
+      (k === 'set' ? '' : '<button class="btn sec slim tmDel" style="margin-top:12px">この行を消す</button>') + '</div></div>';
+  }
   function viewTeamAdmin() {
     if (!T.adm) {
       app.innerHTML = '<div class="loading">読み込み中…</div>';
       teamPost({ action: 'adminLoad', token: teamTok() }).then(function (j) {
         if (!j.ok) { toast(teamErr(j), true); T.sub = 'list'; render(); return; }
-        T.adm = j; viewTeamAdmin();
+        T.adm = j; T.orig = JSON.parse(JSON.stringify(j.tables)); viewTeamAdmin();
       }).catch(function (e) { toast(e.message, true); T.sub = 'list'; render(); });
       return;
     }
-    var k = T.sheet, head = T.adm.head[k], rows = T.adm.tables[k];
+    var tmplNames = T.adm.tables.tmpl.map(function (r) { return r['名前']; }).filter(function (x) { return x; });
     var h = '<div class="sethead"><h2 style="margin:0">チームの設定</h2><button class="btn sec slim" id="tmBack">戻る</button></div>' +
-      '<select id="tmSheet">' + TEAM_SHEETS.map(function (s) { return '<option value="' + s[0] + '"' + (s[0] === k ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' +
-      '<p class="note">直して「保存」を押すと、すぐにチームの全員に反映されます。「対象ランク」は メンバー／クリエイターズ／アドバンス、「頻度」は 毎週／第n曜日／毎月 のように書きます。空欄は「全員・指定なし」です。</p><div id="tmRows">';
-    rows.forEach(function (r, i) {
-      h += '<div class="card tmRow" data-i="' + i + '">' + head.map(function (c) {
-        var ro = k === 'mem' && c === '合言葉';
-        return '<label class="f" style="margin-top:6px"><small>' + esc(c) + '</small></label><input type="text" data-c="' + esc(c) + '" value="' + esc(ro ? (r[c] ? '（変更できません）' : '') : r[c]) + '"' + (ro || (k === 'set' && c !== '値') ? ' readonly' : '') + '>';
-      }).join('') + (k === 'set' ? '' : '<button class="btn sec slim tmDel" style="margin-top:8px">この行を消す</button>') + '</div>';
+      '<p class="note">名前をタップすると広がります。直したら、いちばん下の「保存」を押してください（押すと、チームの全員にすぐ反映されます）。空欄は「全員・指定なし」です。</p>';
+    TEAM_SHEETS.forEach(function (s) {
+      var k = s[0], rows = T.adm.tables[k];
+      h += '<div class="sethead" style="margin-top:18px"><h2 style="margin:0">' + s[1] + '（' + rows.length + '）</h2>' + (k === 'set' ? '' : '<button class="btn sec slim tmAdd" data-k="' + k + '">＋ 足す</button>') + '</div><div class="tmSec" data-k="' + k + '">' +
+        rows.map(function (r, i) { return admCard(k, r, i, tmplNames); }).join('') + '</div>';
     });
-    h += '</div>' + (k === 'set' || k === 'after' && false ? '' : '<button class="btn sec" id="tmAdd">＋ 行を足す</button>') +
-      '<button class="btn" id="tmSave" style="margin-top:10px">保存</button>' +
+    h += '<button class="btn" id="tmSave" style="margin-top:18px">保存</button>' +
       '<button class="btn sec" id="tmSite" style="margin-top:10px">公式サイトの予定を読み直す</button>';
     app.innerHTML = h;
-    var grab = function () {
-      return [].map.call(document.querySelectorAll('.tmRow'), function (c) {
-        var o = {}; [].forEach.call(c.querySelectorAll('input'), function (i) { o[i.dataset.c] = i.value; });
-        if (k === 'mem' && T.adm.tables.mem[+c.dataset.i]) o['合言葉'] = T.adm.tables.mem[+c.dataset.i]['合言葉'];
+    var grab = function (k) {
+      return [].map.call(document.querySelectorAll('.tmRow[data-k="' + k + '"]'), function (c) {
+        var o = {}; [].forEach.call(c.querySelectorAll('[data-c]'), function (i) { o[i.dataset.c] = i.value; });
+        var orig = c.dataset.i !== '' ? T.orig[k][+c.dataset.i] : null;
+        if (orig) T.adm.head[k].forEach(function (col) { if (o[col] == null) o[col] = orig[col] || ''; });
         return o;
       });
     };
+    var bind = function (root) {
+      [].forEach.call(root.querySelectorAll('.tmTop'), function (b) {
+        b.onclick = function () { var body = b.nextElementSibling; body.style.display = body.style.display === 'none' ? 'block' : 'none'; };
+      });
+      [].forEach.call(root.querySelectorAll('.tmDel'), function (b) {
+        b.onclick = function () { if (confirm('この行を消しますか？（保存を押すまでは、元に戻せます）')) b.closest('.tmRow').remove(); };
+      });
+      [].forEach.call(root.querySelectorAll('input[data-c],select[data-c]'), function (inp) {
+        inp.onchange = inp.oninput = function () {
+          var c = inp.closest('.tmRow'), o = {}; [].forEach.call(c.querySelectorAll('[data-c]'), function (i) { o[i.dataset.c] = i.value; });
+          var orig = c.dataset.i !== '' ? T.orig[c.dataset.k][+c.dataset.i] : {};
+          c.querySelector('.tmLab').textContent = admLabel(c.dataset.k, Object.assign({}, orig, o));
+        };
+      });
+    };
+    bind(app);
     document.getElementById('tmBack').onclick = function () { T.sub = 'list'; render(); };
-    document.getElementById('tmSheet').onchange = function () { T.adm.tables[k] = grab(); T.sheet = this.value; viewTeamAdmin(); };
-    var add = document.getElementById('tmAdd');
-    if (add) add.onclick = function () { var cur = grab(), o = {}; head.forEach(function (c) { o[c] = ''; }); cur.push(o); T.adm.tables[k] = cur; viewTeamAdmin(); };
-    [].forEach.call(document.querySelectorAll('.tmDel'), function (b) {
-      b.onclick = function () { var cur = grab(), i = +b.closest('.tmRow').dataset.i; cur.splice(i, 1); T.adm.tables[k] = cur; viewTeamAdmin(); };
+    [].forEach.call(document.querySelectorAll('.tmAdd'), function (b) {
+      b.onclick = function () {
+        var k = b.dataset.k, o = {}; T.adm.head[k].forEach(function (c) { o[c] = ''; });
+        if (k === 'mem') o['状態'] = '申込中'; if (k === 'rule' || k === 'relay' || k === 'after') o['状態'] = '有効';
+        var wrap = document.createElement('div'); wrap.innerHTML = admCard(k, o, '', tmplNames);
+        var card = wrap.firstChild; document.querySelector('.tmSec[data-k="' + k + '"]').appendChild(card); bind(card);
+        card.querySelector('.tmBody').style.display = 'block'; card.scrollIntoView({ block: 'center' });
+      };
     });
     document.getElementById('tmSave').onclick = function () {
-      teamPost({ action: 'adminSave', token: teamTok(), sheet: k, rows: grab() }).then(function (r) {
-        if (!r.ok) { toast(teamErr(r), true); return; }
-        toast('保存しました'); T.adm = null; T.feed = null; viewTeamAdmin();
-      }).catch(function (e) { toast(e.message, true); });
+      var norm = function (k, o) { return T.adm.head[k].map(function (c) { return o[c] == null ? '' : String(o[c]); }).join('\u0001'); };
+      var changed = TEAM_SHEETS.map(function (s) { return s[0]; }).filter(function (k) {
+        var now = grab(k).map(function (o) { return norm(k, o); }).filter(function (x) { return x.replace(/\u0001/g, ''); });
+        var was = T.orig[k].map(function (o) { return norm(k, o); });
+        return JSON.stringify(now) !== JSON.stringify(was);
+      });
+      if (!changed.length) { toast('変えたところはありません'); return; }
+      var chain = Promise.resolve();
+      changed.forEach(function (k) {
+        chain = chain.then(function () {
+          return teamPost({ action: 'adminSave', token: teamTok(), sheet: k, rows: grab(k) }).then(function (r) {
+            if (!r.ok) throw new Error((TEAM_SHEETS.filter(function (s) { return s[0] === k; })[0][1]) + '：' + teamErr(r));
+          });
+        });
+      });
+      chain.then(function () { toast('保存しました'); T.adm = null; T.feed = null; viewTeamAdmin(); }).catch(function (e) { toast(e.message, true); });
     };
     document.getElementById('tmSite').onclick = function () {
       teamPost({ action: 'siteRefresh', token: teamTok() }).then(function (r) { if (!r.ok) toast(teamErr(r), true); else toast('公式サイトの予定を ' + r.count + ' 件読みました'); }).catch(function (e) { toast(e.message, true); });
