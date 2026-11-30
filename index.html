@@ -172,6 +172,7 @@
   #busy .bx { background: #fff; border-radius: 16px; padding: 18px 24px; box-shadow: 0 8px 24px rgba(0,0,0,.15); display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 14px; animation: pop .35s cubic-bezier(.34, 1.56, .64, 1); }
   #busy .sp { width: 34px; height: 34px; border-radius: 50%; border: 4px solid var(--main-soft); border-top-color: var(--main); animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+details>summary::-webkit-details-marker{display:none}
 </style>
 </head>
 <body>
@@ -200,7 +201,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.034';
+  var SITE_VERSION = '1.1.036';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -856,16 +857,22 @@
     h += '<div class="card"><b>今日のお知らせ</b>' + (j.daily && j.daily.text ? '<div style="white-space:pre-wrap;margin-top:6px">' + esc(j.daily.text) + '</div>' : '<p class="note" style="margin:6px 0 0">今日はありません</p>') + '</div>';
     h += '<h2>これからの予定（60日）</h2>';
     if (!j.upcoming.length) h += '<div class="card"><p class="note" style="margin:0">予定はまだありません</p></div>';
+    var sumSt = 'display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;list-style:none';
+    var WD = ['日', '月', '火', '水', '木', '金', '土'];
+    var priChip = function (p) { return p === '最高' ? '<span class="chip" style="background:#fde8e8;color:#b42318">最高</span> ' : p === '高い' ? '<span class="chip" style="background:#fff3d6;color:#8a5a00">高い</span> ' : ''; };
     j.upcoming.forEach(function (r) {
+      var wd = r.date ? WD[new Date(r.date.replace(/\//g, '-') + 'T00:00:00').getDay()] : '';
       if (r.kind === 'big') {
-        h += '<div class="card"><b>' + esc(r.name) + '</b> <span class="chip">本番 ' + esc(tmd(r.date)) + '（あと' + r.left + '日）</span>';
+        h += '<details class="card" style="padding:10px 14px"><summary style="' + sumSt + '"><span>' + priChip(r.pri) + '<b>' + esc(r.name) + '</b></span><span class="chip">本番 ' + esc(tmd(r.date)) + '（あと' + r.left + '日）</span><span style="color:var(--sub)">▾</span></summary>' +
+          '<div class="note" style="margin:8px 0 0">優先度：' + esc(r.pri || '普通') + '　本番日：' + esc(r.date) + '（' + wd + '）</div>';
         (r.steps || []).forEach(function (s) {
-          h += '<div class="status"><div><b>' + esc(s.label) + '</b>（' + esc(tmd(s.date)) + '）<div class="note" style="margin:0">' + esc(s.task) + '</div></div>' +
+          h += '<div class="status"><div><b>' + esc(s.label) + '</b>（' + esc(tmd(s.date)) + '）<div class="note" style="margin:0">' + esc(s.task || '決まっていますか？') + '</div></div>' +
             '<button class="btn slim ' + (s.done ? 'sec' : '') + ' tmDone" data-k="' + esc(s.key) + '" data-u="' + (s.done ? 1 : 0) + '">' + (s.done ? '済み（戻す）' : '済みにする') + '</button></div>';
         });
-        h += '</div>';
+        h += '</details>';
       } else {
-        h += '<div class="card" style="padding:10px 14px"><b>' + esc(tmd(r.date)) + '</b> ' + esc(r.start ? r.start + (r.end ? '〜' + r.end : '') : '') + ' ' + esc(r.name) + '</div>';
+        h += '<details class="card" style="padding:10px 14px"><summary style="' + sumSt + '"><span><b>' + esc(tmd(r.date)) + '</b> ' + esc(r.start ? r.start + (r.end ? '〜' + r.end : '') : '') + ' ' + esc(r.name) + '</span><span style="color:var(--sub)">▾</span></summary>' +
+          '<div class="note" style="margin:8px 0 0">' + esc(r.date) + '（' + wd + '）' + (r.start ? '　' + esc(r.start + (r.end ? '〜' + r.end : '')) : '') + '<br>' + (r.weekly ? '毎週の会' : '定例・1回の会') + '</div></details>';
       }
     });
     h += teamMoreLink() + '<p style="text-align:center;margin:10px 0 0"><a href="#" id="tmOut" style="color:var(--sub)">この端末からこのチームを外す</a></p>';
@@ -891,7 +898,7 @@
   var TEAM_SEL = {
     'ランク': ['メンバー', 'クリエイターズ', 'アドバンス'], '対象ランク': ['', 'メンバー', 'クリエイターズ', 'アドバンス'],
     '部門統括': ['', '○'], '設定の許可': ['', '○'], '状態': null, '頻度': ['毎週', '第n曜日', '毎月'],
-    '曜日': ['', '日', '月', '火', '水', '木', '金', '土'], '三が日': ['', '休む', 'ずらす'], 'エリア': ['', '関東', 'その他'], '対象エリア': ['', '関東', 'その他']
+    '優先度': ['最高', '高い', '普通', '低い', '最低'], '曜日': ['', '日', '月', '火', '水', '木', '金', '土'], '三が日': ['', '休む', 'ずらす'], 'エリア': ['', '関東', 'その他'], '対象エリア': ['', '関東', 'その他']
   };
   var TEAM_STATE = { mem: ['申込中', '受理', '停止'], rule: ['有効', '停止'], big: ['', '終了', '取消'], relay: ['有効', '停止'], after: ['有効', '停止'] };
   function admLabel(k, r) {
