@@ -200,7 +200,7 @@
 (function () {
   'use strict';
   var STORE = 'yourSecretaryLogin';
-  var SITE_VERSION = '1.1.028';
+  var SITE_VERSION = '1.1.029';
   var TEST_STOP = 169; // テスト送信を止める数（月31日分の毎日のリマインドを残すため 200−31）
   var ADMIN_URL = 'https://script.google.com/macros/s/AKfycbw22sAd3JbIVTmkkY_Jy7cszqnWCHQ6_bYleeF1wt2PXHuvWWZ_zzqPkDXUplcw65k/exec'; // 顧客管理のURL
   var S = { conn: null, schema: null, data: null, settings: null, line: null, tab: 'today', taskFilter: 'すべて', quota: null };
@@ -817,7 +817,7 @@
     });
     document.getElementById('tmOut').onclick = function (e) { e.preventDefault(); if (confirm('この端末からチームを外しますか？（合言葉は消えます。もう一度入るには、リーダーに合言葉を聞いてください）')) { teamSetTok(''); T.feed = null; viewTeam(); } };
   }
-  var TEAM_SHEETS = [['mem', 'メンバー'], ['rule', '定例'], ['big', '大型イベント'], ['tmpl', 'ひな形'], ['relay', '月次リレー'], ['after', 'アフター'], ['set', '設定']];
+  var TEAM_SHEETS = [['mem', 'メンバー'], ['rule', '定例'], ['after', 'アフター'], ['big', '大型イベント'], ['tmpl', 'ひな形'], ['relay', '月次リレー'], ['set', '設定']];
   var TEAM_SEL = {
     'ランク': ['メンバー', 'クリエイターズ', 'アドバンス'], '対象ランク': ['', 'メンバー', 'クリエイターズ', 'アドバンス'],
     '部門統括': ['', '○'], '設定の許可': ['', '○'], '状態': null, '頻度': ['毎週', '第n曜日', '毎月'],
